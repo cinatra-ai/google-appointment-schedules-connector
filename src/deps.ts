@@ -57,7 +57,12 @@ export interface GoogleAppointmentSchedulesOAuthCapability {
    *  setup UI). */
   apiFetch<T>(
     input: { url: string; method?: string; body?: unknown },
-    options?: { userId?: string; connectorKey?: GoogleAppointmentSchedulesConnectorKey },
+    options?: {
+      userId?: string;
+      connectorKey?: GoogleAppointmentSchedulesConnectorKey;
+      /** Aborts the request when the caller's bound passes. */
+      signal?: AbortSignal;
+    },
   ): Promise<T>;
 }
 

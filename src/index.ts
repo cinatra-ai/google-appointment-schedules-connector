@@ -153,8 +153,12 @@ function assertBookingPageHopUrl(candidateUrl: string) {
  * So redirects are unfollowed (`redirect: "manual"`) and every hop is vetted
  * BEFORE it is requested. The response's own final URL is vetted too, for a
  * runtime that ignores the option — belt and braces, not the guard.
+ *
+ * `signal`, when given, rides on every hop's request (and so on reading the
+ * page body), so an aborted add stops the request instead of leaving it
+ * running.
  */
-async function fetchBookingPageFollowingHops(startUrl: string): Promise<Response> {
+async function fetchBookingPageFollowingHops(startUrl: string, signal?: AbortSignal): Promise<Response> {
   let current = startUrl;
   for (let hop = 0; hop <= MAX_BOOKING_PAGE_HOPS; hop += 1) {
     assertBookingPageHopUrl(current);
@@ -164,6 +168,7 @@ async function fetchBookingPageFollowingHops(startUrl: string): Promise<Response
       },
       cache: "no-store",
       redirect: "manual",
+      signal,
     });
     if (REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.get("location");
@@ -218,7 +223,7 @@ function extractTitle(html: string) {
   return match?.[1]?.trim();
 }
 
-async function fetchAppointmentSchedulePage(url: string): Promise<{
+async function fetchAppointmentSchedulePage(url: string, signal?: AbortSignal): Promise<{
   id: string;
   title: string;
   description?: string;
@@ -230,7 +235,7 @@ async function fetchAppointmentSchedulePage(url: string): Promise<{
   // https + calendar.app.google allowlist runs first and the request goes to
   // the NORMALIZED form only.
   const normalizedUrl = normalizeBookingPageUrl(url);
-  const response = await fetchBookingPageFollowingHops(normalizedUrl);
+  const response = await fetchBookingPageFollowingHops(normalizedUrl, signal);
 
   const html = await response.text();
   const title =
@@ -266,14 +271,20 @@ const CALENDAR_LIST_URL = "https://www.googleapis.com/calendar/v3/users/me/calen
  * ui-action (item 4) and the add-schedule calendar resolution below, so the
  * "disconnected → empty" behavior is defined in exactly one place.
  */
-export async function listUserGoogleCalendars(userId: string): Promise<GoogleCalendarListEntry[]> {
+export async function listUserGoogleCalendars(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<GoogleCalendarListEntry[]> {
   try {
     const result = await getGoogleAppointmentSchedulesDeps().oauth.apiFetch<{ items?: GoogleCalendarListEntry[] }>(
       { url: CALENDAR_LIST_URL },
-      { userId, connectorKey: "googleCalendar" },
+      { userId, connectorKey: "googleCalendar", ...(signal ? { signal } : {}) },
     );
     return result.items ?? [];
-  } catch {
+  } catch (error) {
+    // An aborted request is not "no connection": surface it, so a caller that
+    // bounded the operation is never told the person has no calendars.
+    if (signal?.aborted) throw error;
     return [];
   }
 }
@@ -322,8 +333,9 @@ export const PRIMARY_CALENDAR_OPTION_LABEL = "My primary calendar";
 async function resolveCalendarSelection(
   userId: string,
   calendarId: string | undefined,
+  signal?: AbortSignal,
 ): Promise<{ calendarId: string; calendarSummary: string }> {
-  const calendars = await listUserGoogleCalendars(userId);
+  const calendars = await listUserGoogleCalendars(userId, signal);
   const requested = calendarId === PRIMARY_CALENDAR_OPTION_VALUE ? undefined : calendarId;
 
   if (requested) {
@@ -376,14 +388,26 @@ export function getStoredGoogleAppointmentSchedules(userId: string) {
  * `appointment_schedule_add{url, calendarId?}` bridge calls (cinatra-ai/
  * cinatra#2367 S1 item 5) — its name and shape are fixed here and mirrored by
  * the S3 sub-issue.
+ *
+ * `options.signal`, when given, bounds the operation: it rides on the
+ * booking-page requests and the calendar-list request, and it is checked
+ * before the store is written, so an add that was given up on never saves
+ * afterwards. The setup page passes none and behaves as before.
  */
 export async function addUserGoogleAppointmentSchedule(
   userId: string,
   url: string,
   calendarId?: string,
+  options?: { signal?: AbortSignal },
 ): Promise<StoredAppointmentSchedule> {
-  const page = await fetchAppointmentSchedulePage(url);
-  const { calendarId: resolvedCalendarId, calendarSummary } = await resolveCalendarSelection(userId, calendarId);
+  const signal = options?.signal;
+  const page = await fetchAppointmentSchedulePage(url, signal);
+  const { calendarId: resolvedCalendarId, calendarSummary } = await resolveCalendarSelection(
+    userId,
+    calendarId,
+    signal,
+  );
+  signal?.throwIfAborted();
 
   const schedule: StoredAppointmentSchedule = {
     id: page.id,
