@@ -17,8 +17,8 @@
 //     resolves + authorizes the actor BEFORE any handler runs.
 //
 // This connector serves NO MCP primitive via `ctx.mcp` — its
-// `appointment_schedule_list` tool is served by the manifest-discovered
-// mcp-module (src/mcp/module.ts), same pattern as google-calendar-connector's
+// `appointment_schedule_list` and `appointment_schedule_add` tools are served
+// by the manifest-discovered mcp-module (src/mcp/module.ts), same pattern as google-calendar-connector's
 // `google_calendar_appointments_list`.
 
 import type {

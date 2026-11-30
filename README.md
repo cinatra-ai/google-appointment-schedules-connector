@@ -12,5 +12,6 @@ Google Appointment Schedules connector for Cinatra. Stores each user's public Go
 - Add, list, and delete per-user appointment schedules on a declarative `schema-config` setup page — no bundled React, hot-installable
 - Pick the Google Calendar each schedule belongs to from your connected account's live calendar list
 - List stored appointment schedules via the `appointment_schedule_list` MCP tool
+- Add an appointment schedule for the calling user via the `appointment_schedule_add` MCP tool (the user comes from the request, never from the input; the tool bounds its own outbound requests at 30 seconds)
 - Contribute scheduling links to the chat system prompt via the `chat-user-context` capability
 - Surface structured `{ title, bookingPageUrl }` rows to host call-to-action surfaces via the `appointment-schedules` capability

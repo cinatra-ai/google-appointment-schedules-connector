@@ -20,3 +20,7 @@ project's merged pull request and release-tag history.
   badge opts in to the host DSL's `showsValue`, so it renders the row's stored
   `calendarSummary` (the calendar's own name) instead of the static word
   "Calendar", which stays as the badge's accessible qualifier.
+- Add the `appointment_schedule_add` MCP tool (cinatra#4527), moved from the
+  host with the same name, strict input schema, description and behaviour: the
+  user comes from the request actor, the add is followed by a read-back, and the
+  tool bounds its own outbound requests with one abort signal (30 seconds).
