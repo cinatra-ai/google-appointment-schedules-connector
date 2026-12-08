@@ -39,6 +39,15 @@ const TOOL_META: Record<string, { description: string; inputSchema: z.ZodTypeAny
   },
 };
 
+// cinatra#5102: a registration states how the chat shows a call of the tool as
+// a step. `appointment_schedule_list` declares that a call gets no step in the
+// chat. It is presentation only: the model sees and calls the tool as before,
+// and the field grants and refuses nothing. Spread from a constant so an SDK
+// config type without the field still accepts it.
+const CHAT_STEPS: Record<string, { chatStep: { label?: string; hidden?: boolean } }> = {
+  "appointment_schedule_list": { chatStep: { hidden: true } },
+};
+
 export function registerGoogleAppointmentSchedulesPrimitives(
   server: ExtensionMcpToolServer,
   resolveActor?: GoogleAppointmentSchedulesActorResolver,
@@ -53,6 +62,7 @@ export function registerGoogleAppointmentSchedulesPrimitives(
         title: name,
         description: meta.description,
         inputSchema: meta.inputSchema,
+        ...(CHAT_STEPS[name] ?? {}),
       },
       async (input): Promise<ExtensionMcpToolResult> => {
         const result = await handler({
