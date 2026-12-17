@@ -2,9 +2,8 @@
 //
 // This connector ships a `uiSurface:"schema-config"` declaration so the host
 // renders its setup page from DATA with NO rebuild (cinatra-ai/cinatra#2367 /
-// #2368). These tests prove the declared `cinatra.configSchema` passes the
-// PUBLIC validation path — the SAME fail-closed `validateConfigSchema` the
-// repo's `extension-kind-gate.mjs` runs in CI — and pin the exact field/tab
+// #2368). These tests pin the declared `cinatra.configSchema` (the grammar
+// itself is checked by cinatra's shared conformance check) and the exact field/tab
 // shape the issue specifies: record-list + text bookingPageUrl +
 // dynamic-select-options{optionsAction:"listCalendars"} + named-action "Add
 // schedule", plus a single reserved "help" tab carrying the verbatim
@@ -12,7 +11,6 @@
 
 import { describe, expect, it } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
-import { validateConfigSchema } from "../../extension-kind-gate.mjs";
 import { PRIMARY_CALENDAR_OPTION_LABEL } from "../index";
 
 const configSchema = (pkg as { cinatra?: { configSchema?: unknown } }).cinatra?.configSchema;
@@ -51,10 +49,6 @@ describe("google-appointment-schedules-connector cinatra.configSchema", () => {
     expect(dep.edgeType).toBe("runtime");
     expect(dep.requirement).toBe("required");
     expect(dep.versionConstraint).toEqual({ kind: "semver-range", range: "^0.1.0" });
-  });
-
-  it("the declared configSchema parses with ZERO validation errors", () => {
-    expect(validateConfigSchema(configSchema)).toEqual([]);
   });
 
   it("covers every required Setup-tab element (record-list + text + dynamic-select-options + named-action)", () => {
@@ -124,68 +118,6 @@ describe("google-appointment-schedules-connector cinatra.configSchema", () => {
         .map((f) => (f as { key?: string }).key)
         .filter((k): k is string => typeof k === "string");
       expect(new Set(allKeyed).size).toBe(allKeyed.length);
-    });
-  });
-
-  describe("validateConfigSchema is fail-closed (mirrors the host parser)", () => {
-    it("rejects an UNKNOWN key on a field (no executable/HTML carrier smuggled in)", () => {
-      for (const evil of ["html", "onClick", "render", "component", "script", "dangerouslySetInnerHTML"]) {
-        const errs = validateConfigSchema({
-          fields: [{ kind: "text", key: "label", label: "Label", [evil]: "<script>x</script>" }],
-        });
-        expect(errs.length, `expected ${evil} to be rejected`).toBeGreaterThan(0);
-      }
-    });
-
-    it("accepts an opt-in showsValue badge and rejects a non-boolean one", () => {
-      const listWithBadge = (badge: Record<string, unknown>) => ({
-        fields: [
-          {
-            kind: "record-list",
-            label: "Schedules",
-            listActionId: "listAppointmentSchedules",
-            emptyState: "None yet.",
-            itemTitleKey: "title",
-            itemBadges: [badge],
-          },
-        ],
-      });
-      expect(
-        validateConfigSchema(
-          listWithBadge({ key: "calendarSummary", label: "Calendar", variant: "outline", showsValue: true }),
-        ),
-      ).toEqual([]);
-      expect(
-        validateConfigSchema(
-          listWithBadge({ key: "calendarSummary", label: "Calendar", variant: "outline", showsValue: "yes" }),
-        ).length,
-      ).toBeGreaterThan(0);
-    });
-
-    it("rejects a record-list with no listActionId", () => {
-      expect(
-        validateConfigSchema({ fields: [{ kind: "record-list", label: "Schedules" }] }).length,
-      ).toBeGreaterThan(0);
-    });
-
-    it("rejects a dynamic-select-options field with no optionsAction", () => {
-      expect(
-        validateConfigSchema({
-          fields: [{ kind: "dynamic-select-options", key: "calendarId", label: "Calendar" }],
-        }).length,
-      ).toBeGreaterThan(0);
-    });
-
-    it("rejects a duplicate tab id", () => {
-      expect(
-        validateConfigSchema({
-          fields: [{ kind: "text", key: "k", label: "L" }],
-          tabs: [
-            { id: "dup", label: "One", fields: [{ kind: "text", key: "k1", label: "L" }] },
-            { id: "dup", label: "Two", fields: [{ kind: "text", key: "k2", label: "L" }] },
-          ],
-        }).length,
-      ).toBeGreaterThan(0);
     });
   });
 });
