@@ -133,6 +133,8 @@
           ]
         }
       ]
-    }
+    },
+    "mcpPrimitivePrefixes": ["appointment_schedule_"],
+    "consumesConnectionFrom": "@cinatra-ai/google-calendar-connector"
   }
 }
