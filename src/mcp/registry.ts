@@ -39,6 +39,19 @@ const TOOL_META: Record<string, { description: string; inputSchema: z.ZodTypeAny
   },
 };
 
+// cinatra#4515: a registration states whether its tool acts outward on a
+// person's behalf. Both tools of this connector state `outward: "none"`.
+// `appointment_schedule_add` reads the public booking page and the person's
+// calendar list, and saves the link in this instance; it creates and changes
+// nothing in Google Calendar. `appointment_schedule_list` reads the schedules
+// stored here. The statement lets the host tell "does not act outward" from
+// "nothing stated". It is a statement, not a permission: the host still decides
+// the tool by its own rules. A host older than SDK ABI 2.9.0 cannot read the
+// value and holds the tool during an agent run. Spread from a constant so an
+// SDK config type without the field still accepts it.
+const NO_OUTWARD_TOOL_NAMES = new Set(["appointment_schedule_add", "appointment_schedule_list"]);
+const NO_OUTWARD = { outward: "none" as const };
+
 // cinatra#5102: a registration states how the chat shows a call of the tool as
 // a step. `appointment_schedule_list` declares that a call gets no step in the
 // chat. It is presentation only: the model sees and calls the tool as before,
@@ -62,6 +75,7 @@ export function registerGoogleAppointmentSchedulesPrimitives(
         title: name,
         description: meta.description,
         inputSchema: meta.inputSchema,
+        ...(NO_OUTWARD_TOOL_NAMES.has(name) ? NO_OUTWARD : {}),
         ...(CHAT_STEPS[name] ?? {}),
       },
       async (input): Promise<ExtensionMcpToolResult> => {
