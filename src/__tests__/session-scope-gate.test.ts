@@ -1,100 +1,170 @@
 /**
- * Security proof: this connector ships NO server action. Its surface is
- * declarative and every mutation is a NAMED ACTION that the host dispatches,
- * after it has resolved and authorized the actor. The handler-side invariant is
- * therefore SELF-SCOPING: each action that touches per-user state resolves the
- * session user first (`await requireUserId(ctx)`) and never accepts a user id
- * from the action input. A `"use server"` export here would be a new, unreviewed
- * boundary, so its absence is pinned.
+ * Security proof, by behaviour: every named action that touches a person's
+ * appointment schedules or calendar list works for the SESSION user only.
+ *
+ * The test activates the connector with a fake host that records every call on
+ * a host port (the network included), takes each handler from what
+ * `register(ctx)` REGISTERED, and calls it with an input that names ANOTHER
+ * user. For each handler:
+ *   - nobody is signed in: the handler rejects and the session read is the only
+ *     recorded call (so it also comes first and is awaited);
+ *   - the session cannot be read: the same;
+ *   - somebody is signed in: the store or calendar call IS reached, for the
+ *     session user, and the other user's id reaches no port at all.
+ *
+ * `bookingPageGuideReady` is left out on purpose: it is the Help tab's
+ * always-ready probe and touches no state.
  *
  * Where it runs: this repository's own CI skips its tests (it declares host
  * packages as optional peers), and the host's extension suites run them at the
  * commit the host pins.
  */
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-function sliceBalancedBlock(source: string, openBraceIndex: number): string {
-  let depth = 0;
-  for (let i = openBraceIndex; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-    else if (source[i] === "}") {
-      depth--;
-      if (depth === 0) return source.slice(openBraceIndex + 1, i);
-    }
-  }
-  throw new Error("unbalanced block");
+import { _resetGoogleAppointmentSchedulesDepsForTests } from "../deps";
+import * as registerModule from "../register";
+
+const SESSION_USER = "session-user";
+const OTHER_USER = "other-user";
+const SESSION_STORE = `google_appointment_schedules_user:${SESSION_USER}`;
+const SAVED = {
+  id: "saved",
+  title: "Intro call",
+  bookingPageUrl: "https://calendar.app.google/saved",
+  calendarId: "primary@example.com",
+  calendarSummary: "Primary",
+};
+
+type Handler = (input: unknown) => Promise<unknown>;
+
+/** Every call on a host port, in order. */
+let calls: Array<{ port: string; args: unknown[] }> = [];
+const callsOf = (port: string) => calls.filter((call) => call.port === port);
+
+/** A host port method that records its call before it answers. */
+function recording(port: string, answer: (...args: never[]) => unknown) {
+  return (...args: unknown[]) => {
+    calls.push({ port, args });
+    return answer(...(args as never[]));
+  };
 }
 
-/**
- * The body of the `handler:` arrow registered for a schema-config named action
- * (`ctx.ui.registerAction({ id: "<actionId>", handler: async (...) => { … } })`).
- */
-function extractNamedActionHandlerBody(source: string, actionId: string): string {
-  const idMarker = `id: "${actionId}"`;
-  const idAt = source.indexOf(idMarker);
-  if (idAt === -1) throw new Error(`named action ${actionId} not found`);
-  const handlerAt = source.indexOf("handler:", idAt);
-  if (handlerAt === -1) throw new Error(`named action ${actionId} has no handler`);
-  return sliceBalancedBlock(source, source.indexOf("{", source.indexOf("=>", handlerAt)));
+/** Activate the connector on the fake host and return the registered handler. */
+function registeredHandler(actionId: string, session: () => unknown): Handler {
+  const services: Record<string, unknown> = {
+    "@cinatra-ai/host:connector-config": {
+      read: recording("store.read", () => ({ schedules: [SAVED] })),
+      write: recording("store.write", () => {}),
+    },
+    "@cinatra-ai/host:google-oauth": {
+      apiFetch: recording("google.apiFetch", async () => ({
+        items: [
+          { id: "primary@example.com", summary: "Primary", primary: true },
+          { id: "team@example.com", summary: "Team" },
+        ],
+      })),
+    },
+  };
+  const actions: Array<{ id: string; handler: Handler }> = [];
+  registerModule.register({
+    capabilities: {
+      registerProvider: () => {},
+      resolveProviders: (capability: string) =>
+        services[capability] ? [{ packageName: "host", impl: services[capability] }] : [],
+    },
+    authSession: {
+      getActor: recording("session.getActor", async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return session();
+      }),
+    },
+    ui: { registerAction: (action: { id: string; handler: Handler }) => actions.push(action) },
+  } as unknown as Parameters<typeof registerModule.register>[0]);
+
+  const matches = actions.filter((action) => action.id === actionId);
+  expect(matches, `"${actionId}" is registered exactly once`).toHaveLength(1);
+  calls = [];
+  return matches[0]!.handler;
 }
 
-function firstExecutableStatement(body: string): string {
-  let s = body;
-  for (;;) {
-    const before = s;
-    s = s.replace(/^\s+/, "");
-    if (s.startsWith("//")) {
-      const nl = s.indexOf("\n");
-      s = nl === -1 ? "" : s.slice(nl + 1);
-    } else if (s.startsWith("/*")) {
-      const end = s.indexOf("*/");
-      s = end === -1 ? "" : s.slice(end + 2);
-    }
-    if (s === before) break;
-  }
-  return s;
-}
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    recording("network.fetch", async () => new Response("<title>Team call</title>")),
+  );
+});
 
-const SOURCE = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "..", "register.ts"),
-  "utf-8",
-);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  _resetGoogleAppointmentSchedulesDepsForTests();
+});
 
-describe("appointment-schedule named actions — host-dispatched, session-self-scoped", () => {
-  // Every action that reads or writes a user's stored schedules (or their
-  // account-scoped calendar list). `bookingPageGuideReady` is deliberately
-  // excluded: it is the Help tab's always-ready probe and touches no state.
-  const PER_USER_ACTIONS = [
-    "listAppointmentSchedules",
-    "deleteAppointmentSchedule",
-    "listCalendars",
-    "addSchedule",
-  ];
+const PER_USER_ACTIONS = [
+  { actionId: "listAppointmentSchedules", input: {}, reaches: "store.read" },
+  { actionId: "deleteAppointmentSchedule", input: { id: "saved" }, reaches: "store.write" },
+  { actionId: "listCalendars", input: {}, reaches: "google.apiFetch" },
+  {
+    actionId: "addSchedule",
+    input: { bookingPageUrl: "https://calendar.app.google/new", calendarId: "team@example.com" },
+    reaches: "store.write",
+  },
+];
 
-  for (const actionId of PER_USER_ACTIONS) {
-    it(`${actionId}: resolves the session user FIRST (self-scoping, never from input)`, () => {
-      const body = extractNamedActionHandlerBody(SOURCE, actionId);
-      expect(firstExecutableStatement(body).startsWith("const userId = await requireUserId(ctx);")).toBe(
-        true,
-      );
-    });
-  }
+describe.each(PER_USER_ACTIONS)("$actionId works for the session user only", ({ actionId, input, reaches }) => {
+  const foreignInput = { ...input, userId: OTHER_USER };
 
-  it("the connector ships NO server action (its whole surface is host-dispatched)", () => {
-    expect(SOURCE.includes('"use server"')).toBe(false);
-    expect(/export async function \w+Action\b/.test(SOURCE)).toBe(false);
+  it("rejects and touches nothing when nobody is signed in", async () => {
+    const handler = registeredHandler(actionId, () => null);
+    await expect(handler(foreignInput)).rejects.toThrow(/no authenticated session user/);
+    expect(calls).toEqual([{ port: "session.getActor", args: [] }]);
   });
 
-  it("the add path carries calendarId from input but the user id from the session", () => {
-    const body = extractNamedActionHandlerBody(SOURCE, "addSchedule");
-    // The session-resolved `userId` is the FIRST argument of the store call…
-    expect(body).toContain("addUserGoogleAppointmentSchedule(userId, url,");
-    // …while `calendarId` is the only per-call selection the payload supplies.
-    expect(body).toMatch(/calendarId/);
-    // No user identity is ever read off the action payload.
-    expect(body).not.toMatch(/\b\w+\s*\??\.\s*_?userId\b/);
+  it("rejects and touches nothing when the session cannot be read", async () => {
+    const handler = registeredHandler(actionId, () => {
+      throw new Error("session unavailable");
+    });
+    await expect(handler(foreignInput)).rejects.toThrow("session unavailable");
+    expect(calls).toEqual([{ port: "session.getActor", args: [] }]);
+  });
+
+  it("acts for the session user, never for the user the input names", async () => {
+    const handler = registeredHandler(actionId, () => ({ userId: SESSION_USER }));
+    await handler(foreignInput);
+    expect(calls[0]).toEqual({ port: "session.getActor", args: [] });
+    expect(callsOf(reaches)).not.toHaveLength(0);
+    for (const call of [...callsOf("store.read"), ...callsOf("store.write")]) {
+      expect(call.args[0]).toBe(SESSION_STORE);
+    }
+    for (const call of callsOf("google.apiFetch")) {
+      expect(call.args[1]).toMatchObject({ userId: SESSION_USER });
+    }
+    expect(JSON.stringify(calls)).not.toContain(OTHER_USER);
+  });
+});
+
+describe("the appointment-schedules action surface", () => {
+  it("addSchedule stores the calendar the person chose", async () => {
+    const handler = registeredHandler("addSchedule", () => ({ userId: SESSION_USER }));
+    await expect(
+      handler({
+        bookingPageUrl: "https://calendar.app.google/new",
+        calendarId: "team@example.com",
+      }),
+    ).resolves.toEqual({ banner: "saved" });
+    expect(callsOf("store.write").at(-1)?.args).toEqual([
+      SESSION_STORE,
+      expect.objectContaining({
+        schedules: expect.arrayContaining([
+          expect.objectContaining({
+            bookingPageUrl: "https://calendar.app.google/new",
+            calendarId: "team@example.com",
+          }),
+        ]),
+      }),
+    ]);
+  });
+
+  it("the registering module exports no server action, only register", () => {
+    expect(Object.keys(registerModule)).toEqual(["register"]);
   });
 });
