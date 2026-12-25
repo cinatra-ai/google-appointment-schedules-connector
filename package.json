@@ -59,6 +59,16 @@
           "kind": "semver-range",
           "range": "^0.1.0"
         }
+      },
+      {
+        "packageName": "@cinatra-ai/google-oauth-connector",
+        "kind": "connector",
+        "edgeType": "runtime",
+        "requirement": "required",
+        "versionConstraint": {
+          "kind": "semver-range",
+          "range": "^0.1.0"
+        }
       }
     ],
     "serverEntry": "./register",
