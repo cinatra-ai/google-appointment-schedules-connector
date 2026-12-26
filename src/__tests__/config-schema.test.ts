@@ -40,15 +40,18 @@ describe("google-appointment-schedules-connector cinatra.configSchema", () => {
     expect(cinatra.consumes).toEqual([]);
   });
 
-  it("declares the required runtime dependency edge on google-calendar-connector", () => {
+  it("declares the required runtime dependency edges on google-calendar-connector and google-oauth-connector", () => {
     const cinatra = (pkg as { cinatra: { dependencies: Record<string, unknown>[] } }).cinatra;
-    expect(cinatra.dependencies).toHaveLength(1);
-    const dep = cinatra.dependencies[0];
-    expect(dep.packageName).toBe("@cinatra-ai/google-calendar-connector");
-    expect(dep.kind).toBe("connector");
-    expect(dep.edgeType).toBe("runtime");
-    expect(dep.requirement).toBe("required");
-    expect(dep.versionConstraint).toEqual({ kind: "semver-range", range: "^0.1.0" });
+    expect(cinatra.dependencies.map((dep) => dep.packageName)).toEqual([
+      "@cinatra-ai/google-calendar-connector",
+      "@cinatra-ai/google-oauth-connector",
+    ]);
+    for (const dep of cinatra.dependencies) {
+      expect(dep.kind).toBe("connector");
+      expect(dep.edgeType).toBe("runtime");
+      expect(dep.requirement).toBe("required");
+      expect(dep.versionConstraint).toEqual({ kind: "semver-range", range: "^0.1.0" });
+    }
   });
 
   it("covers every required Setup-tab element (record-list + text + dynamic-select-options + named-action)", () => {

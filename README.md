@@ -6,6 +6,7 @@ Google Appointment Schedules connector for Cinatra. Stores each user's public Go
 
 - Cinatra (connector kind: `connector`)
 - Requires `@cinatra-ai/google-calendar-connector` (a required runtime dependency) for the live per-user calendar list. This connector consumes that connector's host `google-oauth` service, not one of its MCP primitives, so the declared-vs-used validator flags the edge as an advisory stale-declaration warning — accepted honestly, not disguised.
+- Requires `@cinatra-ai/google-oauth-connector` (a required runtime dependency): it holds the shared Google client behind that service.
 
 ## Capabilities
 

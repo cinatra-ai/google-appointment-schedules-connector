@@ -45,6 +45,9 @@ else is rejected.
   stale-declaration warning. That warning is expected and accepted, not a
   defect: the dependency captures a real host-service coupling that the
   primitive-usage check cannot see.
+- **A required dependency on the Google OAuth connector.** It holds the shared
+  Google client behind that host service (`@cinatra-ai/google-oauth-connector`,
+  `versionConstraint: ^0.1.0`).
 - **Host ports:** the connector requests the `authSession`, `capabilities`,
   and `ui` host ports, and runs under the standard connector
   inversion-of-control contract — it cannot reach host facilities it has not
