@@ -5,6 +5,7 @@ project's merged pull request and release-tag history.
 
 ## Unreleased
 
+- Changed: The connector now reports its own connection state to the host.
 - Changed: `cinatra/logo.svg` is now the current Google Calendar mark.
 - Initial scaffold via `cinatra create-extension connector` + the org hygiene
   workflow set.

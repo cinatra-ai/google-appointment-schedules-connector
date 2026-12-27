@@ -457,7 +457,7 @@ export function clearStoredUserGoogleAppointmentSchedules(userId: string): void 
   writeSettings(userId, {});
 }
 
-// ---- capability providers (item 6: moved with UNCHANGED ids/shapes) ----
+// ---- capability providers ----
 
 // Chat user-context: contributes the user's appointment schedules to the chat
 // system prompt, registration-driven (the chat runner resolves this
@@ -490,6 +490,18 @@ export const googleAppointmentSchedulesCapabilityProvider = {
       if (!userId) return [];
       const { schedules } = getStoredGoogleAppointmentSchedules(userId);
       return schedules.map((s) => ({ title: s.title, bookingPageUrl: s.bookingPageUrl }));
+    },
+  },
+};
+
+export const googleAppointmentSchedulesReadinessProvider = {
+  packageName: PACKAGE_NAME,
+  impl: {
+    read({ userId }: { userId: string | null }): { connected: false } | { connected: true; connectedLabel: string } {
+      if (!userId) return { connected: false };
+      const count = getStoredGoogleAppointmentSchedules(userId).schedules.length;
+      if (count === 0) return { connected: false };
+      return { connected: true, connectedLabel: String(count) };
     },
   },
 };

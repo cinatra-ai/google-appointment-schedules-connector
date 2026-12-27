@@ -2,8 +2,7 @@
 // registration shape (cinatra-ai/cinatra#2367 S1).
 //
 // Pins:
-//   - the capability id set register(ctx) publishes (chat-user-context +
-//     appointment-schedules, moved unchanged from google-calendar-connector);
+//   - the registered capabilities and connector readiness;
 //   - the schema-config named-action id set the declared `cinatra.configSchema`
 //     references (listAppointmentSchedules, deleteAppointmentSchedule,
 //     listCalendars, addSchedule, bookingPageGuideReady);
@@ -15,6 +14,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { register } from "../register";
+import type { googleAppointmentSchedulesReadinessProvider } from "../index";
 import { PRIMARY_CALENDAR_OPTION_LABEL, PRIMARY_CALENDAR_OPTION_VALUE } from "../index";
 import { _resetGoogleAppointmentSchedulesDepsForTests } from "../deps";
 
@@ -75,15 +75,50 @@ afterEach(() => {
 });
 
 describe("register(ctx) — capability registration", () => {
-  it("registers chat-user-context + appointment-schedules and performs NO host-service I/O at activation", () => {
+  it("registers the capabilities without reading settings at activation", () => {
     const configRead = vi.fn();
     const { ctx, registered } = makeCtx({
       "@cinatra-ai/host:connector-config": { read: configRead, write: vi.fn() },
       "@cinatra-ai/host:google-oauth": hostOAuthService([]),
     });
     register(ctx);
-    expect([...registered.keys()].sort()).toEqual(["appointment-schedules", "chat-user-context"]);
+    expect([...registered.keys()].sort()).toEqual([
+      "appointment-schedules",
+      "chat-user-context",
+      "connector-readiness",
+    ]);
     expect(configRead).not.toHaveBeenCalled();
+  });
+});
+
+describe("register(ctx) — connector-readiness", () => {
+  function registerReadiness(config = hostConfigService()) {
+    const { ctx, registered } = makeCtx({ "@cinatra-ai/host:connector-config": config });
+    register(ctx);
+    const provider = registered.get("connector-readiness")![0] as typeof googleAppointmentSchedulesReadinessProvider;
+    return provider.impl;
+  }
+
+  it("reports disconnected without saved schedules", () => {
+    expect(registerReadiness().read({ userId: "u1" })).toStrictEqual({ connected: false });
+  });
+
+  it("reports connected with label 1 for one saved schedule", () => {
+    const config = hostConfigService({
+      "google_appointment_schedules_user:u1": {
+        schedules: [{ bookingPageUrl: "https://calendar.app.google/abc123" }],
+      },
+    });
+    expect(registerReadiness(config).read({ userId: "u1" })).toStrictEqual({
+      connected: true,
+      connectedLabel: "1",
+    });
+  });
+
+  it("reports disconnected without reading settings when there is no user", () => {
+    const config = hostConfigService();
+    expect(registerReadiness(config).read({ userId: null })).toStrictEqual({ connected: false });
+    expect(config.read).not.toHaveBeenCalled();
   });
 });
 
