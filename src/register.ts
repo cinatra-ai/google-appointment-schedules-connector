@@ -10,6 +10,7 @@
 // Registers:
 //   - the `chat-user-context` + `appointment-schedules` capability providers,
 //     moved from google-calendar-connector with UNCHANGED ids/shapes (item 6);
+//   - the `connector-readiness` capability provider;
 //   - the schema-config named actions the declared `cinatra.configSchema`
 //     references (`listAppointmentSchedules`, `deleteAppointmentSchedule`,
 //     `listCalendars`, `addSchedule`, `bookingPageGuideReady`) — dispatched by
@@ -35,6 +36,7 @@ import {
   getStoredGoogleAppointmentSchedules,
   googleAppointmentSchedulesCapabilityProvider,
   googleAppointmentSchedulesChatUserContextProvider,
+  googleAppointmentSchedulesReadinessProvider,
   listUserGoogleCalendars,
 } from "./index";
 
@@ -132,6 +134,18 @@ export function register(ctx: ExtensionHostContext): void {
   } catch (err) {
     console.warn(
       `${PACKAGE_NAME}: appointment-schedules registration skipped (capabilities port not granted yet):`,
+      err instanceof Error ? err.message : err,
+    );
+  }
+
+  try {
+    ctx.capabilities.registerProvider(
+      "connector-readiness",
+      googleAppointmentSchedulesReadinessProvider,
+    );
+  } catch (err) {
+    console.warn(
+      `${PACKAGE_NAME}: connector-readiness registration skipped (capabilities port not granted yet):`,
       err instanceof Error ? err.message : err,
     );
   }
