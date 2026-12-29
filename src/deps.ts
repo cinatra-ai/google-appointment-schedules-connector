@@ -12,7 +12,7 @@ import "server-only";
 // `getGoogleAppointmentSchedulesDeps()` on every call.
 //
 // This connector's own persisted state (the saved schedules) is read/written
-// through `readConnectorConfigFromDatabase` / `writeConnectorConfigToDatabase`
+// through `readConnectorConfigFromDatabase` / `connectorConfigChanger`
 // under this connector's OWN per-user config key (mirrors
 // google-calendar-connector's KV-store shape) — see ./index.
 //
@@ -68,14 +68,18 @@ export interface GoogleAppointmentSchedulesOAuthCapability {
 
 /**
  * The narrow surface of the host this connector needs at runtime:
- * connector-config read/write (this connector's own per-user store) plus the
+ * connector-config read/change (this connector's own per-user store) plus the
  * host-injected Google-OAuth capability, and the invoking session user id.
  */
 export interface GoogleAppointmentSchedulesConnectorDeps {
   /** Read this connector's persisted per-user settings (the saved schedules). */
   readConnectorConfigFromDatabase: <T>(connectorId: string, fallback: T) => T;
-  /** Write this connector's persisted per-user settings. */
-  writeConnectorConfigToDatabase: (connectorId: string, value: unknown) => void;
+  /** Answers how to change this connector's persisted per-user settings as they
+   *  are stored at that moment. A change may run more than once, so it only
+   *  computes. Throws when the host cannot change settings that way. */
+  connectorConfigChanger: (
+    connectorId: string,
+  ) => (change: (stored: Record<string, unknown>) => Record<string, unknown>) => void;
   /** Resolve the current session user id (throws with no authenticated
    *  session — every stored entry is per-user, so there is no instance-scoped
    *  fallback in this connector). */

@@ -54,7 +54,10 @@ function registeredHandler(actionId: string, session: () => unknown): Handler {
   const services: Record<string, unknown> = {
     "@cinatra-ai/host:connector-config": {
       read: recording("store.read", () => ({ schedules: [SAVED] })),
-      write: recording("store.write", () => {}),
+      // Recorded with the row the change makes, so the tests see what is stored.
+      update: (id: string, change: (stored: Record<string, unknown>) => Record<string, unknown>) => {
+        recording("store.update", () => {})(id, change({ schedules: [SAVED] }));
+      },
     },
     "@cinatra-ai/host:google-oauth": {
       apiFetch: recording("google.apiFetch", async () => ({
@@ -101,12 +104,12 @@ afterEach(() => {
 
 const PER_USER_ACTIONS = [
   { actionId: "listAppointmentSchedules", input: {}, reaches: "store.read" },
-  { actionId: "deleteAppointmentSchedule", input: { id: "saved" }, reaches: "store.write" },
+  { actionId: "deleteAppointmentSchedule", input: { id: "saved" }, reaches: "store.update" },
   { actionId: "listCalendars", input: {}, reaches: "google.apiFetch" },
   {
     actionId: "addSchedule",
     input: { bookingPageUrl: "https://calendar.app.google/new", calendarId: "team@example.com" },
-    reaches: "store.write",
+    reaches: "store.update",
   },
 ];
 
@@ -132,7 +135,7 @@ describe.each(PER_USER_ACTIONS)("$actionId works for the session user only", ({ 
     await handler(foreignInput);
     expect(calls[0]).toEqual({ port: "session.getActor", args: [] });
     expect(callsOf(reaches)).not.toHaveLength(0);
-    for (const call of [...callsOf("store.read"), ...callsOf("store.write")]) {
+    for (const call of [...callsOf("store.read"), ...callsOf("store.update")]) {
       expect(call.args[0]).toBe(SESSION_STORE);
     }
     for (const call of callsOf("google.apiFetch")) {
@@ -151,7 +154,7 @@ describe("the appointment-schedules action surface", () => {
         calendarId: "team@example.com",
       }),
     ).resolves.toEqual({ banner: "saved" });
-    expect(callsOf("store.write").at(-1)?.args).toEqual([
+    expect(callsOf("store.update").at(-1)?.args).toEqual([
       SESSION_STORE,
       expect.objectContaining({
         schedules: expect.arrayContaining([
