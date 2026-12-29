@@ -31,11 +31,12 @@ let meanwhile: (() => void) | undefined;
 const write = vi.fn((_key: string, value: Row) => {
   stored = JSON.parse(JSON.stringify(value)) as Row;
 });
-const update = (_key: string, change: (now: Row) => Row) => {
+const update = vi.fn((_key: string, change: (now: Row) => Row) => {
   // The host may run a change again when the row changed meanwhile.
   change(structuredClone(read));
   stored = JSON.parse(JSON.stringify(change(structuredClone(stored)))) as Row;
-};
+});
+const askCalendar = vi.fn(async () => ({ items: [{ id: "primary", summary: "Primary", primary: true }] }));
 const fetchPage = vi.fn(async () => {
   meanwhile?.();
   return new Response("<title>C new</title>");
@@ -45,7 +46,7 @@ function activate(settings: Row) {
   const services: Row = {
     "@cinatra-ai/host:connector-config": { read: () => structuredClone(read), ...settings },
     "@cinatra-ai/host:google-oauth": {
-      apiFetch: async () => ({ items: [{ id: "primary", summary: "Primary", primary: true }] }),
+      apiFetch: askCalendar,
     },
   };
   register({
@@ -60,8 +61,7 @@ function activate(settings: Row) {
 
 beforeEach(() => {
   meanwhile = undefined;
-  write.mockClear();
-  fetchPage.mockClear();
+  vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchPage);
   read = { schedules: [ONE] };
   stored = structuredClone(read);
@@ -92,6 +92,8 @@ describe("saving one appointment schedule", () => {
     stored = { schedules: [TWO, ONE] };
     expect(getStoredGoogleAppointmentSchedules("u1").schedules).toEqual([ONE]);
     expect(stored).toEqual({ schedules: [TWO, ONE] });
+    expect(update).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
   });
 
   it("a host that cannot change one schedule gets an error before anything is changed", async () => {
@@ -99,6 +101,7 @@ describe("saving one appointment schedule", () => {
     await expect(addUserGoogleAppointmentSchedule("u1", "https://calendar.app.google/new")).rejects.toThrow("not saved");
     expect(() => deleteUserGoogleAppointmentSchedule("u1", "one")).toThrow("not saved");
     expect(fetchPage).not.toHaveBeenCalled();
+    expect(askCalendar).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
   });
 });
