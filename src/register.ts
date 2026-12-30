@@ -85,6 +85,14 @@ async function requireUserId(ctx: ExtensionHostContext): Promise<string> {
   return userId;
 }
 
+/** `update` of the host's settings service; a host without it refuses every save. */
+type HostConnectorConfigUpdate = {
+  update?(
+    connectorId: string,
+    change: (stored: Record<string, unknown>) => Record<string, unknown>,
+  ): void;
+};
+
 /** A saved-schedule row projected to the JSON-safe shape the `record-list`
  *  renderer consumes (cinatra.configSchema). */
 export type AppointmentScheduleListRow = {
@@ -101,8 +109,15 @@ export function register(ctx: ExtensionHostContext): void {
   registerGoogleAppointmentSchedulesConnector({
     readConnectorConfigFromDatabase: (connectorId, fallback) =>
       hostConfig(ctx).read(connectorId, fallback),
-    writeConnectorConfigToDatabase: (connectorId, value) =>
-      hostConfig(ctx).write(connectorId, value),
+    connectorConfigChanger: (connectorId) => {
+      const config: HostConnectorConfigService & HostConnectorConfigUpdate = hostConfig(ctx);
+      if (typeof config.update !== "function") {
+        throw new Error(
+          "The appointment schedules were not saved: this version of Cinatra cannot change one schedule. Update Cinatra.",
+        );
+      }
+      return (change) => config.update?.(connectorId, change);
+    },
     requireSessionUserId: () => requireUserId(ctx),
     oauth: {
       apiFetch: (input, options) => hostGoogleOAuth(ctx).apiFetch(input, options),

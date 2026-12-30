@@ -51,8 +51,8 @@ function makeCtx(services: Record<string, unknown>, actorUserId: string | undefi
 function hostConfigService(store: Record<string, unknown> = {}) {
   return {
     read: vi.fn((id: string, fallback: unknown) => (id in store ? store[id] : fallback)),
-    write: vi.fn((id: string, value: unknown) => {
-      store[id] = value;
+    update: vi.fn((id: string, change: (stored: Record<string, unknown>) => Record<string, unknown>) => {
+      store[id] = change({ ...(store[id] as Record<string, unknown> | undefined) });
     }),
   };
 }

@@ -55,8 +55,21 @@ function readSettings(userId: string) {
   );
 }
 
-function writeSettings(userId: string, value: GoogleAppointmentSchedulesSettings) {
-  getGoogleAppointmentSchedulesDeps().writeConnectorConfigToDatabase(getSettingsConnectorId(userId), value);
+/** Answers how to change the user's schedules as they are stored at that moment.
+ *  A save that calls Google takes this first, so a host that cannot change them
+ *  refuses it at once. */
+function schedulesChanger(userId: string) {
+  const changeSettings = getGoogleAppointmentSchedulesDeps().connectorConfigChanger(
+    getSettingsConnectorId(userId),
+  );
+  return (change: (schedules: StoredAppointmentSchedule[]) => StoredAppointmentSchedule[]) => {
+    const schedulesSyncedAt = new Date().toISOString();
+    changeSettings((stored: GoogleAppointmentSchedulesSettings) => ({
+      ...stored,
+      schedules: change(sanitizeSchedules(stored.schedules)),
+      schedulesSyncedAt,
+    }));
+  };
 }
 
 // ---- the calendar.app.google booking-page allowlist + og-scrape (moved,
@@ -369,13 +382,6 @@ export function getStoredGoogleAppointmentSchedules(userId: string) {
   const settings = readSettings(userId);
   const schedules = sanitizeSchedules(settings.schedules);
 
-  if (schedules.length !== (settings.schedules ?? []).length) {
-    writeSettings(userId, {
-      schedules,
-      schedulesSyncedAt: settings.schedulesSyncedAt,
-    });
-  }
-
   return {
     schedules,
     syncedAt: settings.schedulesSyncedAt,
@@ -401,6 +407,7 @@ export async function addUserGoogleAppointmentSchedule(
   options?: { signal?: AbortSignal },
 ): Promise<StoredAppointmentSchedule> {
   const signal = options?.signal;
+  const changeSchedules = schedulesChanger(userId);
   const page = await fetchAppointmentSchedulePage(url, signal);
   const { calendarId: resolvedCalendarId, calendarSummary } = await resolveCalendarSelection(
     userId,
@@ -419,23 +426,14 @@ export async function addUserGoogleAppointmentSchedule(
     lastFetchedAt: page.lastFetchedAt,
   };
 
-  const settings = readSettings(userId);
-  const schedules = [...sanitizeSchedules(settings.schedules)];
   // Dedupe on the ID — the same identity delete filters by. Comparing the
   // full URL here while the id derives from the pathname let two rows share
   // one id (fragment-only variants), and deleting either deleted both.
-  const existingIndex = schedules.findIndex((entry) => entry.id === schedule.id);
-  if (existingIndex >= 0) {
-    schedules[existingIndex] = schedule;
-  } else {
-    schedules.push(schedule);
-  }
-  schedules.sort((left, right) => left.title.localeCompare(right.title));
-
-  writeSettings(userId, {
-    schedules,
-    schedulesSyncedAt: new Date().toISOString(),
-  });
+  changeSchedules((schedules) =>
+    [...schedules.filter((entry) => entry.id !== schedule.id), schedule].sort((left, right) =>
+      left.title.localeCompare(right.title),
+    ),
+  );
 
   return schedule;
 }
@@ -443,18 +441,13 @@ export async function addUserGoogleAppointmentSchedule(
 /** Remove one stored schedule by id. Used by the setup page's per-row delete
  *  (`deleteAppointmentSchedule` ui-action). */
 export function deleteUserGoogleAppointmentSchedule(userId: string, id: string): void {
-  const settings = readSettings(userId);
-  const schedules = sanitizeSchedules(settings.schedules).filter((entry) => entry.id !== id);
-  writeSettings(userId, {
-    schedules,
-    schedulesSyncedAt: new Date().toISOString(),
-  });
+  schedulesChanger(userId)((schedules) => schedules.filter((entry) => entry.id !== id));
 }
 
 /** Clear every stored schedule for `userId` (test/ops utility; mirrors
  *  google-calendar-connector's clear helper). */
 export function clearStoredUserGoogleAppointmentSchedules(userId: string): void {
-  writeSettings(userId, {});
+  getGoogleAppointmentSchedulesDeps().connectorConfigChanger(getSettingsConnectorId(userId))(() => ({}));
 }
 
 // ---- capability providers ----

@@ -5,6 +5,7 @@ project's merged pull request and release-tag history.
 
 ## Unreleased
 
+- Fixed: a save of one schedule keeps the schedules beside it as they are stored at that moment. This needs a Cinatra version whose settings service has `update`.
 - Changed: The connector now reports its own connection state to the host.
 - Changed: `cinatra/logo.svg` is now the current Google Calendar mark.
 - Initial scaffold via `cinatra create-extension connector` + the org hygiene

@@ -49,8 +49,8 @@ function stubDeps(
     readConnectorConfigFromDatabase<T>(connectorId: string, fallback: T): T {
       return connectorId in store ? (store[connectorId] as T) : fallback;
     },
-    writeConnectorConfigToDatabase(connectorId: string, value: unknown): void {
-      store[connectorId] = value;
+    connectorConfigChanger: (connectorId) => (change) => {
+      store[connectorId] = change({ ...(store[connectorId] as Record<string, unknown> | undefined) });
     },
     requireSessionUserId: async () => {
       throw new Error("requireSessionUserId is not exercised by the add handler");
